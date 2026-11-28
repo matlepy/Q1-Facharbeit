@@ -13,8 +13,18 @@ pub struct Sphere {
     radius: f32,
 }
 
+#[derive(Clone)]
+pub struct WrappingCube {
+    origin: Vec3,
+    size: f32,
+}
+
+pub enum BoundaryAction {
+    Steering(Vec3),
+    Wrap(Vec3),
+}
 pub trait Boundary {
-    fn get_steering_force(&self, safe_margin: f32, boid: &Boid) -> Vec3;
+    fn evaluate(&self, safe_margin: f32, boid: &Boid) -> BoundaryAction;
     fn is_inside(&self, position: Vec3) -> bool;
     fn draw(&self);
     
@@ -27,17 +37,17 @@ impl Sphere {
 }
 impl Boundary for Sphere {
 
-    fn get_steering_force(&self, safe_margin: f32, boid: &Boid) -> Vec3 {
+    fn evaluate(&self, safe_margin: f32, boid: &Boid) -> BoundaryAction {
         let to_boid = boid.position - self.center;
         let distance_to_center = to_boid.length();
         let edge_distance = self.radius - distance_to_center;
 
         if edge_distance >= safe_margin {
-            return vec3(0., 0., 0.);
+            return BoundaryAction::Steering(vec3(0., 0., 0.));
         }
         let t = 1. - (edge_distance.max(0.0) / safe_margin).clamp(0.0, 1.0);
         let desired = (-to_boid / distance_to_center.max(1e-6)) * t * boid.boid_conf.max_velocity;
-        (desired - boid.current_velocity).clamp_length_max(boid.boid_conf.max_force)
+        BoundaryAction::Steering((desired - boid.current_velocity).clamp_length_max(boid.boid_conf.max_force))
     }
 
     fn is_inside(&self, position: Vec3) -> bool {
@@ -61,7 +71,7 @@ impl Cube {
 
 impl Boundary for Cube {
 
-    fn get_steering_force(&self, safe_margin: f32, boid: &Boid) -> Vec3 {
+    fn evaluate(&self, safe_margin: f32, boid: &Boid) -> BoundaryAction {
         // calculating distance to all planes of the cube and checking if they're in the margin
         let boid_pos = boid.position.to_array();
         let origin_pos = self.origin.to_array();
@@ -84,10 +94,10 @@ impl Boundary for Cube {
         }
 
         if !active {
-            return vec3(0., 0., 0.);
+            return BoundaryAction::Steering(vec3(0., 0., 0.));
         }
 
-        (desired - boid.current_velocity).clamp_length_max(boid.boid_conf.max_force)
+        BoundaryAction::Steering((desired - boid.current_velocity).clamp_length_max(boid.boid_conf.max_force))
     }
 
     fn is_inside(&self, position: Vec3) -> bool {
@@ -102,6 +112,61 @@ impl Boundary for Cube {
         }
 
         return true;
+    }
+
+    fn draw(&self) {
+        draw_cube_wires(
+            self.origin + self.size / 2.,
+            vec3(self.size, self.size, self.size),
+            DARKBLUE,
+        );
+    }
+}
+
+impl WrappingCube {
+    pub fn new(origin: Vec3, size: f32) -> Self {
+        WrappingCube { origin, size }
+    }
+
+    pub fn wrap(&self, boid: &mut Boid){
+        for i in 0..3 {
+            let low = self.origin.to_array()[i];
+            let high = self.origin.to_array()[i] + self.size;
+
+            if boid.position.to_array()[i] < low {
+                boid.position[i] = high;
+            } else if boid.position.to_array()[i] > high {
+                boid.position[i] = low;
+            }
+        }
+    }
+}
+
+impl Boundary for WrappingCube {
+
+    fn is_inside(&self, position: Vec3) -> bool {
+        for (p, o) in position
+            .to_array()
+            .iter()
+            .zip(self.origin.to_array().iter())
+        {
+            if p > &(o + self.size) || p < o {
+                return false;
+            }
+        }
+
+        return true;
+    }
+    
+    fn evaluate(&self, _safe_margin: f32, boid: &Boid) -> BoundaryAction {
+        let mut pos = boid.position.to_array();
+        for i in 0..3 {
+            let low = self.origin.to_array()[i];
+            let high = self.origin.to_array()[i] + self.size;
+
+            pos[i] = if pos[i] < low {high} else if pos[i] > high {low} else {pos[i]};
+        }
+        BoundaryAction::Wrap(Vec3::from_array(pos))
     }
 
     fn draw(&self) {

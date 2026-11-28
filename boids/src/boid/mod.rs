@@ -1,5 +1,5 @@
 use crate::config::boid_config::BoidConfig;
-use crate::config::boundary::Boundary;
+use crate::config::boundary::*;
 use crate::config::parameters::Parameters;
 use crate::debug_tools::warning_handler::WarningHandler;
 
@@ -11,7 +11,6 @@ pub struct Boid {
     pub id: u16,
     pub position: Vec3,         //simple current 3D position
     pub current_velocity: Vec3, //current velocity value and 3D direction
-    next_velocity: Vec3,
     pub boid_conf: BoidConfig, //next calculated velocity and direction
     //current is only read by other boids and next is written to.
     //this is a solution to the borrow checker and makes later async much easier, since all boids take a step at the same time and only change velocity when everything is calculated.
@@ -29,7 +28,6 @@ impl Boid {
             id,
             position: starting_pos,
             current_velocity: starting_vel,
-            next_velocity: vec3(0.0, 0.0, 0.0),
             boid_conf: boid_conf.clone(),
             inside_boundary: true, //assuming starting position is inside boundary
         }
@@ -108,32 +106,37 @@ impl Boid {
         desired
     }
 
-    pub fn calc_next_velocity<B: Boundary>(&mut self, boids: &Vec<Boid>, param: &Parameters<B>) {
-        self.next_velocity = {
-            let cohesion = self.calc_desired_cohesion(boids);
-            let alignment = self.calc_desired_alignment(boids);
-            let separation = self.calc_desired_separation(boids);
+    pub fn calc_next_velocity<B: Boundary>(&mut self, boids: &Vec<Boid>, param: &Parameters<B>) -> Vec3{
 
-            let f_cohesion = self.calc_steering_force(cohesion);
-            let f_alignment = self.calc_steering_force(alignment);
-            let f_separation = self.calc_steering_force(separation);
-            let f_boundary = param.boundary.get_steering_force(param.safe_margin, self);
-
-            let f_comb = (param.cohesion_weight * f_cohesion)
-                + (param.alignment_weight * f_alignment)
-                + (param.separation_weight * f_separation)
-                + (param.boundary_weight * f_boundary);
-
-            let acceleration = f_comb / self.boid_conf.mass;
-
-            let v_new = self.current_velocity + acceleration * param.time_step;
-
-            v_new.clamp_length(-self.boid_conf.max_velocity, self.boid_conf.max_velocity)
+        let boundary_action = param.boundary.evaluate(param.safe_margin, self);
+        let f_boundary = match boundary_action {
+            BoundaryAction::Steering(steer) => steer,
+            BoundaryAction::Wrap(new_pos) => {self.position = new_pos; vec3(0.0, 0.0, 0.0) },
         };
+        
+        let cohesion = self.calc_desired_cohesion(boids);
+        let alignment = self.calc_desired_alignment(boids);
+        let separation = self.calc_desired_separation(boids);
+
+        let f_cohesion = self.calc_steering_force(cohesion);
+        let f_alignment = self.calc_steering_force(alignment);
+        let f_separation = self.calc_steering_force(separation);
+        
+
+        let f_comb = (param.cohesion_weight * f_cohesion)
+            + (param.alignment_weight * f_alignment)
+            + (param.separation_weight * f_separation)
+            + (param.boundary_weight * f_boundary);
+
+        let acceleration = f_comb / self.boid_conf.mass;
+
+        let v_new = self.current_velocity + acceleration * param.time_step;
+
+        v_new.clamp_length(-self.boid_conf.max_velocity, self.boid_conf.max_velocity)
     }
 
-    pub fn update<B: Boundary> (&mut self, param: &Parameters<B>, handler: &WarningHandler<B>) {
-        self.current_velocity = self.next_velocity.clone();
+    pub fn update<B: Boundary> (&mut self, boids: &Vec<Boid>,param: &Parameters<B>, handler: &WarningHandler<B>) {
+        self.current_velocity = self.calc_next_velocity(boids, param);
         self.position = self.position + (self.current_velocity * param.time_step);
 
         //DEBUG tmp

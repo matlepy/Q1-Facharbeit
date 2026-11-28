@@ -5,6 +5,7 @@ use boids::config::parameters::Parameters;
 use boids::debug_tools::warning_handler::WarningHandler;
 use log::{info, warn};
 use macroquad::prelude::*;
+use macroquad::ui::*;
 
 #[macroquad::main("3D Boids")]
 async fn main() {
@@ -20,8 +21,18 @@ async fn main() {
     /*
     let boundary = Sphere::new(vec3(0.0, 0.0, 0.0), boundary_size/2.0);
     */
-    //*
+    /*
     let boundary = Cube::new(
+        vec3(
+            -boundary_size / 2.0,
+            -boundary_size / 2.0,
+            -boundary_size / 2.0,
+        ),
+        boundary_size,
+    );
+    */
+    //*
+    let boundary = WrappingCube::new(
         vec3(
             -boundary_size / 2.0,
             -boundary_size / 2.0,
@@ -40,7 +51,7 @@ async fn main() {
         mass: 1.0,
     };
 
-    let param = Parameters {
+    let mut param = Parameters {
         // used to easily modify parameters for later testing
         boid_count: 1000,
         cohesion_weight: 1.0,
@@ -98,15 +109,22 @@ async fn main() {
         set_default_camera();
         set_camera(&camera);
 
+        widgets::Window::new(hash!("overlay"), vec2(16.0, 16.0), vec2(260.0, 120.0))
+            .label("Parameters")
+            .movable(false)
+            .ui(&mut *root_ui(), |ui| {
+                ui.slider(hash!("w_cohesion"), "Cohesion", 0.0..2.0, &mut param.cohesion_weight);
+                ui.slider(hash!("w_alignment"), "Alignment", 0.0..2.0, &mut param.alignment_weight);
+                ui.slider(hash!("w_separation"), "Separation", 0.0..2.0, &mut param.separation_weight);
+                ui.slider(hash!("w_boundary"), "Boundary", 0.0..2.0, &mut param.boundary_weight);
+            });
+
         //info!(target: "boid_positions", "starting calculations");
         //current solution to above
         let old_boids = boids.clone();
-        for b in 0..boids.len() {
-            boids[b].calc_next_velocity(&old_boids, &param);
-        }
         //info!("updating boid positions");
         for b in 0..boids.len() {
-            boids[b].update(&param, &warn_handler);
+            boids[b].update(&old_boids, &param, &warn_handler);
         }
 
         next_frame().await;
