@@ -1,5 +1,4 @@
 use macroquad::prelude::*;
-
 use crate::boid::Boid;
 
 #[derive(Clone)]
@@ -23,8 +22,16 @@ pub enum BoundaryAction {
     Steering(Vec3),
     Wrap(Vec3),
 }
+
+pub struct BoundaryContext {
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub safe_margin: f32,
+    pub max_velocity: f32,
+    pub max_force: f32,
+}
 pub trait Boundary {
-    fn evaluate(&self, safe_margin: f32, boid: &Boid) -> BoundaryAction;
+    fn evaluate(&self, safe_margin: f32, ctx: BoundaryContext) -> BoundaryAction;
     fn is_inside(&self, position: Vec3) -> bool;
     fn draw(&self);
     
@@ -37,8 +44,8 @@ impl Sphere {
 }
 impl Boundary for Sphere {
 
-    fn evaluate(&self, safe_margin: f32, boid: &Boid) -> BoundaryAction {
-        let to_boid = boid.position - self.center;
+    fn evaluate(&self, safe_margin: f32, ctx: BoundaryContext) -> BoundaryAction {
+        let to_boid = ctx.position - self.center;
         let distance_to_center = to_boid.length();
         let edge_distance = self.radius - distance_to_center;
 
@@ -46,8 +53,8 @@ impl Boundary for Sphere {
             return BoundaryAction::Steering(vec3(0., 0., 0.));
         }
         let t = 1. - (edge_distance.max(0.0) / safe_margin).clamp(0.0, 1.0);
-        let desired = (-to_boid / distance_to_center.max(1e-6)) * t * boid.boid_conf.max_velocity;
-        BoundaryAction::Steering((desired - boid.current_velocity).clamp_length_max(boid.boid_conf.max_force))
+        let desired = (-to_boid / distance_to_center.max(1e-6)) * t * ctx.max_velocity;
+        BoundaryAction::Steering((desired - ctx.velocity).clamp_length_max(ctx.max_force))
     }
 
     fn is_inside(&self, position: Vec3) -> bool {
@@ -71,12 +78,12 @@ impl Cube {
 
 impl Boundary for Cube {
 
-    fn evaluate(&self, safe_margin: f32, boid: &Boid) -> BoundaryAction {
+    fn evaluate(&self, safe_margin: f32, ctx: BoundaryContext) -> BoundaryAction {
         // calculating distance to all planes of the cube and checking if they're in the margin
-        let boid_pos = boid.position.to_array();
+        let boid_pos = ctx.position.to_array();
         let origin_pos = self.origin.to_array();
 
-        let mut desired = boid.current_velocity;
+        let mut desired = ctx.velocity;
         let mut active = false;
 
         for i in 0..3 {
@@ -89,7 +96,7 @@ impl Boundary for Cube {
                 active = true;
                 //scales with distance to wall, not just on/off on margin edge
                 let t = 1. - (dist / safe_margin).clamp(0.0, 1.0);
-                desired[i] = sign * t * boid.boid_conf.max_velocity;
+                desired[i] = sign * t * ctx.max_velocity;
             }
         }
 
@@ -97,7 +104,7 @@ impl Boundary for Cube {
             return BoundaryAction::Steering(vec3(0., 0., 0.));
         }
 
-        BoundaryAction::Steering((desired - boid.current_velocity).clamp_length_max(boid.boid_conf.max_force))
+        BoundaryAction::Steering((desired - ctx.velocity).clamp_length_max(ctx.max_force))
     }
 
     fn is_inside(&self, position: Vec3) -> bool {
@@ -128,7 +135,7 @@ impl WrappingCube {
         WrappingCube { origin, size }
     }
 
-    pub fn wrap(&self, boid: &mut Boid){
+    pub fn wrap(&self, boid: &mut Boid) {
         for i in 0..3 {
             let low = self.origin.to_array()[i];
             let high = self.origin.to_array()[i] + self.size;
@@ -158,8 +165,8 @@ impl Boundary for WrappingCube {
         return true;
     }
     
-    fn evaluate(&self, _safe_margin: f32, boid: &Boid) -> BoundaryAction {
-        let mut pos = boid.position.to_array();
+    fn evaluate(&self, _safe_margin: f32, ctx: BoundaryContext) -> BoundaryAction {
+        let mut pos = ctx.position.to_array();
         for i in 0..3 {
             let low = self.origin.to_array()[i];
             let high = self.origin.to_array()[i] + self.size;

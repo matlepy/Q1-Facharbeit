@@ -1,4 +1,4 @@
-use crate::boid::Boid;
+use macroquad::prelude::Vec3;
 use crate::config::boundary::*;
 use log::{info, warn};
 
@@ -16,19 +16,19 @@ impl<B: Boundary> WarningHandler<B> {
         }
     }
 
-    pub fn check(&self, boid: &Boid) -> bool {
+    pub fn check(&self, id: u16, boid_pos: Vec3, inside_boundary: bool) -> bool {
 
-        if self.global_boundary.is_inside(boid.position) && boid.inside_boundary == false {
+        if self.global_boundary.is_inside(boid_pos) && inside_boundary == false {
             //info and warning only when boid changes from inside to outside or vice versa
             if self.info {
-                info!("boid {} is in boundary", boid.id);
+                info!("boid {} is in boundary", id);
             }
             return true;
-        } else if !self.global_boundary.is_inside(boid.position) && boid.inside_boundary == true {
-            warn!("boid {} is not in boundary", boid.id);
+        } else if !self.global_boundary.is_inside(boid_pos) && inside_boundary == true {
+            warn!("boid {} is not in boundary", id);
             return false;
         } else {
-            return boid.inside_boundary;
+            return inside_boundary;
         }
     }
 }

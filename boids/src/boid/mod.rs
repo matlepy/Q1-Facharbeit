@@ -1,5 +1,4 @@
-use crate::config::boid_config::BoidConfig;
-use crate::config::boundary::*;
+use crate::config::boundary::{Boundary, BoundaryAction, BoundaryContext};
 use crate::config::parameters::Parameters;
 use crate::debug_tools::warning_handler::WarningHandler;
 
@@ -11,7 +10,7 @@ pub struct Boid {
     pub id: u16,
     pub position: Vec3,         //simple current 3D position
     pub current_velocity: Vec3, //current velocity value and 3D direction
-    pub boid_conf: BoidConfig, //next calculated velocity and direction
+    pub param: Parameters,
     //current is only read by other boids and next is written to.
     //this is a solution to the borrow checker and makes later async much easier, since all boids take a step at the same time and only change velocity when everything is calculated.
     pub inside_boundary: bool, //DEBUG bool to check if boid is inside boundary
@@ -21,14 +20,14 @@ impl Boid {
     pub fn new(
         starting_pos: Vec3,
         starting_vel: Vec3,
-        boid_conf: &BoidConfig,
+        param: Parameters,
         id: u16
     ) -> Self {
         Boid {
             id,
             position: starting_pos,
             current_velocity: starting_vel,
-            boid_conf: boid_conf.clone(),
+            param,
             inside_boundary: true, //assuming starting position is inside boundary
         }
     }
@@ -37,7 +36,7 @@ impl Boid {
     fn calc_steering_force(&self, desired: Vec3) -> Vec3 {
         let mut steering_force = desired - self.current_velocity;
         steering_force =
-            steering_force.clamp_length(-(self.boid_conf.max_force), self.boid_conf.max_force);
+            steering_force.clamp_length(-(self.param.max_force), self.param.max_force);
 
         steering_force
     }
@@ -49,7 +48,7 @@ impl Boid {
         let mut sum = vec3(0.0, 0.0, 0.0);
         for b in boids {
             if (b.id != self.id)
-                && (self.position.distance(b.position) < self.boid_conf.view_radius)
+                && (self.position.distance(b.position) < self.param.view_radius)
             {
                 sum += b.position;
                 count += 1;
@@ -59,7 +58,7 @@ impl Boid {
             return vec3(0., 0., 0.);
         }
         let center = sum / (count as f32);
-        let desired = (center - self.position).normalize_or_zero() * self.boid_conf.max_velocity;
+        let desired = (center - self.position).normalize_or_zero() * self.param.max_velocity;
 
         desired
     }
@@ -70,7 +69,7 @@ impl Boid {
         let mut sum: Vec3 = vec3(0.0, 0.0, 0.0);
         for b in boids {
             if (b.id != self.id)
-                && (self.position.distance(b.position) < self.boid_conf.view_radius)
+                && (self.position.distance(b.position) < self.param.view_radius)
             {
                 sum += b.current_velocity.normalize_or_zero();
                 count += 1;
@@ -80,7 +79,7 @@ impl Boid {
             return vec3(0., 0., 0.);
         }
         let avg_velocity = sum / (count as f32);
-        let desired = avg_velocity.normalize_or_zero() * self.boid_conf.max_velocity;
+        let desired = avg_velocity.normalize_or_zero() * self.param.max_velocity;
         desired
     }
 
@@ -90,7 +89,7 @@ impl Boid {
         let mut sum: Vec3 = vec3(0.0, 0.0, 0.0);
         for b in boids {
             if (b.id != self.id)
-                && (self.position.distance(b.position) < self.boid_conf.view_radius)
+                && (self.position.distance(b.position) < self.param.view_radius)
             {
                 let diff = self.position - b.position;
                 let distance = self.position.distance(b.position);
@@ -102,13 +101,23 @@ impl Boid {
         if count == 0 {
             return vec3(0., 0., 0.);
         }
-        let desired = (sum / (count as f32)).normalize_or_zero() * self.boid_conf.max_velocity;
+        let desired = (sum / (count as f32)).normalize_or_zero() * self.param.max_velocity;
         desired
     }
 
-    pub fn calc_next_velocity<B: Boundary>(&mut self, boids: &Vec<Boid>, param: &Parameters<B>) -> Vec3{
+    fn get_boundary_context(&self) -> BoundaryContext {
+        BoundaryContext {
+            position: self.position,
+            velocity: self.current_velocity,
+            safe_margin: self.param.safe_margin,
+            max_velocity: self.param.max_velocity,
+            max_force: self.param.max_force,
+        }
+    }
 
-        let boundary_action = param.boundary.evaluate(param.safe_margin, self);
+    pub fn calc_next_velocity<B: Boundary>(&mut self, boids: &Vec<Boid>, boundary: &B) -> Vec3{
+
+        let boundary_action = boundary.evaluate(self.param.safe_margin, self.get_boundary_context());
         let f_boundary = match boundary_action {
             BoundaryAction::Steering(steer) => steer,
             BoundaryAction::Wrap(new_pos) => {self.position = new_pos; vec3(0.0, 0.0, 0.0) },
@@ -123,24 +132,25 @@ impl Boid {
         let f_separation = self.calc_steering_force(separation);
         
 
-        let f_comb = (param.cohesion_weight * f_cohesion)
-            + (param.alignment_weight * f_alignment)
-            + (param.separation_weight * f_separation)
-            + (param.boundary_weight * f_boundary);
+        let f_comb = (self.param.cohesion_weight * f_cohesion)
+            + (self.param.alignment_weight * f_alignment)
+            + (self.param.separation_weight * f_separation)
+            + (self.param.boundary_weight * f_boundary);
 
-        let acceleration = f_comb / self.boid_conf.mass;
+        let acceleration = f_comb / self.param.mass;
 
-        let v_new = self.current_velocity + acceleration * param.time_step;
+        let v_new = self.current_velocity + acceleration * self.param.time_step;
 
-        v_new.clamp_length(-self.boid_conf.max_velocity, self.boid_conf.max_velocity)
+        v_new.clamp_length(-self.param.max_velocity, self.param.max_velocity)
     }
 
-    pub fn update<B: Boundary> (&mut self, boids: &Vec<Boid>,param: &Parameters<B>, handler: &WarningHandler<B>) {
-        self.current_velocity = self.calc_next_velocity(boids, param);
-        self.position = self.position + (self.current_velocity * param.time_step);
+    pub fn update<B: Boundary>(&mut self, boids: &Vec<Boid>,param: Parameters, boundary: &B, handler: &WarningHandler<B>) {
+        self.param = param;
+        self.current_velocity = self.calc_next_velocity(boids, boundary);
+        self.position = self.position + (self.current_velocity * self.param.time_step);
 
         //DEBUG tmp
-        self.inside_boundary = handler.check(self);
+        self.inside_boundary = handler.check(self.id, self.position, self.inside_boundary);
 
         draw_cube(self.position, vec3(0.5, 0.5, 0.5), None, RED);
     }
