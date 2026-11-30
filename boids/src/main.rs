@@ -8,15 +8,23 @@ use macroquad::ui::*;
 
 #[macroquad::main("3D Boids")]
 async fn main() {
+    //used for warnings and info regarding boundaries -> WarningHandler
+    let _env_log = env_logger::init();
+
+    //currently configured here, TODO later by options in the ui
     let boundary_size = 100.0;
 
-    let _env_log = env_logger::init();
+    //variables for Simulation display 
     let camera_target = vec3(0.0, 0.0, 0.0);
-    let sensitivity: f32 = 0.5;
-    let radius: f32 = &boundary_size * 1.9;
-    let mut yaw = 0.0f32;
-    let mut pitch = 0.2f32;
+    let cam_sensitivity: f32 = 0.5;
+    let cam_radius: f32 = &boundary_size * 1.9; //camera radius scales with boundary
+    let mut cam_yaw = 0.0f32;
+    let mut cam_pitch = 0.2f32;
 
+    
+
+    //all options for boundaries, uncomment what you want to use
+    //TODO will later be changeable through ui (single choice)
     /*
     let boundary = Sphere::new(vec3(0.0, 0.0, 0.0), boundary_size/2.0);
     */
@@ -42,6 +50,7 @@ async fn main() {
     */
     let warn_handler = WarningHandler::new(boundary.clone(), false);
 
+    //All Parameters essential to the Simulations, except for the boundary. Mostly focuses on BOID individial configuration
     let mut param = Parameters {
         // used to easily modify parameters for later testing
         boid_count: 100.0,
@@ -58,20 +67,23 @@ async fn main() {
         mass: 1.0,
     };
 
-    //creating N boid objects in Vector
-    let starting_range = 20.0;
+    //creating initial BOIDs for the Simulation in starting Range
+    let starting_range = boundary_size/3.0;
     let mut boids: Vec<Boid> = vec![];
     for i in 0..(param.boid_count as u16) {
+        //random starting position in set limits
         let starting_pos = vec3(
             real_rand::random_range(-starting_range..starting_range) as f32,
             real_rand::random_range(-starting_range..starting_range) as f32,
             real_rand::random_range(-starting_range..starting_range) as f32,
         );
+        //random starting velocity, Vmax/2 since sqrt(Vmax² + Vmax² + Vmax²) < Vmax
         let starting_vel = vec3(
-            real_rand::random_range(-10..10) as f32,
-            real_rand::random_range(-10..10) as f32,
-            real_rand::random_range(-10..10) as f32,
+            real_rand::random_range(-((param.max_velocity/2.) as i32)..((param.max_velocity/2.) as i32)) as f32,
+            real_rand::random_range(-((param.max_velocity/2.) as i32)..((param.max_velocity/2.) as i32)) as f32,
+            real_rand::random_range(-((param.max_velocity/2.) as i32)..((param.max_velocity/2.) as i32)) as f32,
         );
+
         boids.push(Boid::new(
             starting_pos,
             starting_vel,
@@ -80,20 +92,22 @@ async fn main() {
         ))
     }
 
+    //main loop of Simulation, runs until programm is stopped
     loop {
         clear_background(BLACK);
         boundary.draw();
 
+        //Used to make the camera move with LMB and mouse movement
         if is_mouse_button_down(MouseButton::Left) {
-            yaw += mouse_delta_position().x * sensitivity;
-            pitch -= mouse_delta_position().y * sensitivity;
+            cam_yaw += mouse_delta_position().x * cam_sensitivity;
+            cam_pitch -= mouse_delta_position().y * cam_sensitivity;
 
-            pitch = pitch.clamp(-1.5, 1.5);
+            cam_pitch = cam_pitch.clamp(-1.5, 1.5);
         }
 
-        let cam_x = camera_target.x + radius * pitch.cos() * yaw.sin();
-        let cam_y = camera_target.y + radius * pitch.sin();
-        let cam_z = camera_target.z + radius * pitch.cos() * yaw.cos();
+        let cam_x = camera_target.x + cam_radius * cam_pitch.cos() * cam_yaw.sin();
+        let cam_y = camera_target.y + cam_radius * cam_pitch.sin();
+        let cam_z = camera_target.z + cam_radius * cam_pitch.cos() * cam_yaw.cos();
 
         let camera = Camera3D {
             position: vec3(cam_x, cam_y, cam_z),
@@ -104,7 +118,9 @@ async fn main() {
         set_default_camera();
         set_camera(&camera);
 
+        //keep track of the change in BOID count
         let prev_count = param.boid_count;
+        //Settings ui to change parameters while the simulation is running
         widgets::Window::new(hash!("overlay"), vec2(0.0, 0.0), vec2(260.0, 225.0))
             .label("Parameters")
             .movable(false)
@@ -122,6 +138,8 @@ async fn main() {
                 ui.slider(hash!("mass"), "Mass", 0.1..20.0, &mut param.mass);
             });
         
+        //add or remove difference of BOID count to previous
+        //explanation see above at ~73
         let diff = param.boid_count - prev_count;
         if diff > 1.0{
            for i in 0..(diff as u32){
@@ -148,10 +166,8 @@ async fn main() {
             }
         }
 
-        //info!(target: "boid_positions", "starting calculations");
-        //current solution to above
+        //updating BOIDs on previous version, since looping through and changing the same Vector is not possible -> removes any execution order, all boids are updatet simoultaniously
         let old_boids = boids.clone();
-        //info!("updating boid positions");
         for b in 0..boids.len() {
             boids[b].update(&old_boids, param, &boundary, &warn_handler);
         }

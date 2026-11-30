@@ -3,16 +3,15 @@ use crate::config::parameters::Parameters;
 use crate::debug_tools::warning_handler::WarningHandler;
 
 use macroquad::prelude::*;
+use libm::{self, Libm};
 
 //Struct and Implementation of one boid/bird
 #[derive(Clone)]
 pub struct Boid {
     pub id: u16,
-    pub position: Vec3,         //simple current 3D position
+    pub position: Vec3,         //current 3D position
     pub current_velocity: Vec3, //current velocity value and 3D direction
     pub param: Parameters,
-    //current is only read by other boids and next is written to.
-    //this is a solution to the borrow checker and makes later async much easier, since all boids take a step at the same time and only change velocity when everything is calculated.
     pub inside_boundary: bool, //DEBUG bool to check if boid is inside boundary
 }
 
@@ -32,6 +31,7 @@ impl Boid {
         }
     }
 
+    //helper functions
     //converting desired velocity to steering force, which is the difference between desired and current velocity, capped at max_force.
     fn calc_steering_force(&self, desired: Vec3) -> Vec3 {
         let mut steering_force = desired - self.current_velocity;
@@ -41,14 +41,41 @@ impl Boid {
         steering_force
     }
 
-    //functions for calculating desired velocity for each of the three rules of boids, cohesion, alignment and separation.
+    fn in_view(&self, boid: &Boid) -> bool {
+        if self.position.distance(boid.position) > self.param.view_radius{
+            return false;
+        } else {
+            //calculate angle through triagle
+            let to_boid: Vec3 = boid.position - self.position;
+            let scalar = self.current_velocity.dot(to_boid);
+            //researched, until 30th Nov 26 not in Math LK
+            let angle: f64  = libm::acos(
+                (scalar / (self.current_velocity.length() * to_boid.length())) as f64
+            );
+            
+            if angle < self.param.view_angle as f64{ true }
+            else { false }
+        }
+    }
+
+    fn get_boundary_context(&self) -> BoundaryContext {
+        BoundaryContext {
+            position: self.position,
+            velocity: self.current_velocity,
+            safe_margin: self.param.safe_margin,
+            max_velocity: self.param.max_velocity,
+            max_force: self.param.max_force,
+        }
+    }
+
+    //main functions for calculating desired velocity for each of the three rules of boids: cohesion, alignment and separation.
     fn calc_desired_cohesion(&self, boids: &Vec<Boid>) -> Vec3 {
         //calculating center of all boids
         let mut count = 0;
         let mut sum = vec3(0.0, 0.0, 0.0);
         for b in boids {
             if (b.id != self.id)
-                && (self.position.distance(b.position) < self.param.view_radius)
+                && self.in_view(b)
             {
                 sum += b.position;
                 count += 1;
@@ -58,6 +85,7 @@ impl Boid {
             return vec3(0., 0., 0.);
         }
         let center = sum / (count as f32);
+        //Vector from boid to center of all boids multiplied by Vmax would be the optimal without restraints
         let desired = (center - self.position).normalize_or_zero() * self.param.max_velocity;
 
         desired
@@ -69,7 +97,7 @@ impl Boid {
         let mut sum: Vec3 = vec3(0.0, 0.0, 0.0);
         for b in boids {
             if (b.id != self.id)
-                && (self.position.distance(b.position) < self.param.view_radius)
+                && self.in_view(b)
             {
                 sum += b.current_velocity.normalize_or_zero();
                 count += 1;
@@ -79,6 +107,7 @@ impl Boid {
             return vec3(0., 0., 0.);
         }
         let avg_velocity = sum / (count as f32);
+        //desired is the average direction of each boid multiplied by Vmax, beeing optimal without restraints
         let desired = avg_velocity.normalize_or_zero() * self.param.max_velocity;
         desired
     }
@@ -89,7 +118,7 @@ impl Boid {
         let mut sum: Vec3 = vec3(0.0, 0.0, 0.0);
         for b in boids {
             if (b.id != self.id)
-                && (self.position.distance(b.position) < self.param.view_radius)
+                && self.in_view(b)
             {
                 let diff = self.position - b.position;
                 let distance = self.position.distance(b.position);
@@ -105,24 +134,17 @@ impl Boid {
         desired
     }
 
-    fn get_boundary_context(&self) -> BoundaryContext {
-        BoundaryContext {
-            position: self.position,
-            velocity: self.current_velocity,
-            safe_margin: self.param.safe_margin,
-            max_velocity: self.param.max_velocity,
-            max_force: self.param.max_force,
-        }
-    }
 
     pub fn calc_next_velocity<B: Boundary>(&mut self, boids: &Vec<Boid>, boundary: &B) -> Vec3{
 
+        //handle BoundaryAction depending on Boundary chosen
         let boundary_action = boundary.evaluate(self.param.safe_margin, self.get_boundary_context());
         let f_boundary = match boundary_action {
             BoundaryAction::Steering(steer) => steer,
             BoundaryAction::Wrap(new_pos) => {self.position = new_pos; vec3(0.0, 0.0, 0.0) },
         };
         
+        //calculate all values and convert them to restricted force
         let cohesion = self.calc_desired_cohesion(boids);
         let alignment = self.calc_desired_alignment(boids);
         let separation = self.calc_desired_separation(boids);
@@ -131,12 +153,13 @@ impl Boid {
         let f_alignment = self.calc_steering_force(alignment);
         let f_separation = self.calc_steering_force(separation);
         
-
+        //combine all forces
         let f_comb = (self.param.cohesion_weight * f_cohesion)
             + (self.param.alignment_weight * f_alignment)
             + (self.param.separation_weight * f_separation)
             + (self.param.boundary_weight * f_boundary);
 
+        //calculate and apply acceleration
         let acceleration = f_comb / self.param.mass;
 
         let v_new = self.current_velocity + acceleration * self.param.time_step;
@@ -145,11 +168,13 @@ impl Boid {
     }
 
     pub fn update<B: Boundary>(&mut self, boids: &Vec<Boid>,param: Parameters, boundary: &B, handler: &WarningHandler<B>) {
+        //update parameters to new setting
         self.param = param;
+        //apply newly calculated velocity and throgh it the new position
         self.current_velocity = self.calc_next_velocity(boids, boundary);
         self.position = self.position + (self.current_velocity * self.param.time_step);
 
-        //DEBUG tmp
+        //DEBUG tmp check if BOID is in boundary
         self.inside_boundary = handler.check(self.id, self.position, self.inside_boundary);
 
         draw_cube(self.position, vec3(0.5, 0.5, 0.5), None, RED);

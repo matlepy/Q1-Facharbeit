@@ -45,10 +45,12 @@ impl Sphere {
 impl Boundary for Sphere {
 
     fn evaluate(&self, safe_margin: f32, ctx: BoundaryContext) -> BoundaryAction {
+        
         let to_boid = ctx.position - self.center;
         let distance_to_center = to_boid.length();
         let edge_distance = self.radius - distance_to_center;
 
+        //if BOID is in outer margin, force to the center is returned
         if edge_distance >= safe_margin {
             return BoundaryAction::Steering(vec3(0., 0., 0.));
         }
@@ -58,6 +60,7 @@ impl Boundary for Sphere {
     }
 
     fn is_inside(&self, position: Vec3) -> bool {
+        //determines if inside by checking if radius > distance to center
         if position.distance(self.center) > self.radius {
             return false;
         } else {
@@ -108,6 +111,7 @@ impl Boundary for Cube {
     }
 
     fn is_inside(&self, position: Vec3) -> bool {
+        //determines if inside by checking the distance to all planes of the cube
         for (p, o) in position
             .to_array()
             .iter()
@@ -130,6 +134,7 @@ impl Boundary for Cube {
     }
 }
 
+//designed to releport BOIDS to the other end of the Cube, when outside
 impl WrappingCube {
     pub fn new(origin: Vec3, size: f32) -> Self {
         WrappingCube { origin, size }
@@ -152,6 +157,7 @@ impl WrappingCube {
 impl Boundary for WrappingCube {
 
     fn is_inside(&self, position: Vec3) -> bool {
+        //same as regular Cube
         for (p, o) in position
             .to_array()
             .iter()
@@ -166,6 +172,7 @@ impl Boundary for WrappingCube {
     }
     
     fn evaluate(&self, _safe_margin: f32, ctx: BoundaryContext) -> BoundaryAction {
+        //change position to other side of cube, guaranteeing BOIDs stay inside it
         let mut pos = ctx.position.to_array();
         for i in 0..3 {
             let low = self.origin.to_array()[i];
