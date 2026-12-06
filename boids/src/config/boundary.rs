@@ -1,28 +1,37 @@
+//! structs, traits and implementations for the different boundaries that can be used in the simulation. All boundaries implement the [Boundary] trait, to be exchageable.
 use macroquad::prelude::*;
 use crate::boid::Boid;
+use spart::geometry::Cube;
 
+/// Simple Cube with no "hard" boundary. uses [Cube] for [spart::octree::Octree] calculations.
 #[derive(Clone)]
-pub struct Cube {
+pub struct BCube {
+    pub cube: Cube,
     origin: Vec3,
     size: f32,
 }
+
+#[derive(Clone)]
+pub struct WrappingCube {
+    pub cube: Cube,
+    origin: Vec3,
+    size: f32,
+}
+
 #[derive(Clone)]
 pub struct Sphere {
     center: Vec3,
     radius: f32,
 }
 
-#[derive(Clone)]
-pub struct WrappingCube {
-    origin: Vec3,
-    size: f32,
-}
-
+/// used for communication between [Boid] and [Boundary], 
+/// makes wrapping boundaries ([WrappingCube]) and steering boundaries ([Sphere], [BCube]) interchangeable.
 pub enum BoundaryAction {
     Steering(Vec3),
     Wrap(Vec3),
 }
 
+/// used for communication between [Boid] and [Boundary], contains all relevant information for the boundary evaluation, which is used in [calc_next_velocity]
 pub struct BoundaryContext {
     pub position: Vec3,
     pub velocity: Vec3,
@@ -30,13 +39,15 @@ pub struct BoundaryContext {
     pub max_velocity: f32,
     pub max_force: f32,
 }
+/// Trait used for all boundaries, to make them interchangeable. All boundaries need to be drawable, check if they contain a boid and evaluate a [BoundaryAction] based on a [BoundaryContext].
 pub trait Boundary {
     fn evaluate(&self, safe_margin: f32, ctx: BoundaryContext) -> BoundaryAction;
+    /// determines if a given position is inside the boundary. Used for debug and warning purposes.
     fn is_inside(&self, position: Vec3) -> bool;
     fn draw(&self);
     
 }
-
+/// DEPRECATED: does no longer work with the implementation of a [spart::octree::Octree] and cannot be used. 
 impl Sphere {
     pub fn new(center: Vec3, radius: f32) -> Self {
         Sphere { center, radius }
@@ -61,7 +72,7 @@ impl Boundary for Sphere {
 
     fn is_inside(&self, position: Vec3) -> bool {
         //determines if inside by checking if radius > distance to center
-        if position.distance(self.center) > self.radius {
+        if position.distance_squared(self.center) > self.radius.powi(2) {
             return false;
         } else {
             return true;
@@ -73,16 +84,27 @@ impl Boundary for Sphere {
     }
 }
 
-impl Cube {
+impl BCube {
     pub fn new(origin: Vec3, size: f32) -> Self {
-        Cube { origin, size }
+        BCube {
+            // creates Cube based on own measurements, since [spart::octree::Octree] needs a [spart::geometry::Cube] for its calculations
+            cube: Cube{
+                x: origin.x as f64,
+                y:  origin.y as f64,
+                z: origin.z as f64,
+                width: size as f64,
+                height: size as f64,
+                depth: size as f64,
+            },
+            origin, 
+            size }
     }
 }
 
-impl Boundary for Cube {
+impl Boundary for BCube {
 
+    /// calculates the distance to the nearest wall of the cube and returns a steering force away from it, if the boid is in the safe margin. If not, returns a zero vector.
     fn evaluate(&self, safe_margin: f32, ctx: BoundaryContext) -> BoundaryAction {
-        // calculating distance to all planes of the cube and checking if they're in the margin
         let boid_pos = ctx.position.to_array();
         let origin_pos = self.origin.to_array();
 
@@ -110,6 +132,7 @@ impl Boundary for Cube {
         BoundaryAction::Steering((desired - ctx.velocity).clamp_length_max(ctx.max_force))
     }
 
+    
     fn is_inside(&self, position: Vec3) -> bool {
         //determines if inside by checking the distance to all planes of the cube
         for (p, o) in position
@@ -137,9 +160,20 @@ impl Boundary for Cube {
 //designed to releport BOIDS to the other end of the Cube, when outside
 impl WrappingCube {
     pub fn new(origin: Vec3, size: f32) -> Self {
-        WrappingCube { origin, size }
+        WrappingCube { 
+            cube: Cube{
+                x: origin.x as f64,
+                y:  origin.y as f64,
+                z: origin.z as f64,
+                width: size as f64,
+                height: size as f64,
+                depth: size as f64,
+            },
+            origin,
+            size }
     }
 
+    /// changes the position of a boid to the other side of the cube, if it is outside. Used to guarantee that BOIDs stay inside the cube.
     pub fn wrap(&self, boid: &mut Boid) {
         for i in 0..3 {
             let low = self.origin.to_array()[i];
@@ -171,6 +205,7 @@ impl Boundary for WrappingCube {
         return true;
     }
     
+    /// return the new position of the boid on the other side of the cube, to be applied with [WrappingCube::wrap].
     fn evaluate(&self, _safe_margin: f32, ctx: BoundaryContext) -> BoundaryAction {
         //change position to other side of cube, guaranteeing BOIDs stay inside it
         let mut pos = ctx.position.to_array();
