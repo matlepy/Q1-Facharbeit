@@ -90,7 +90,6 @@ name = "boids"
 version = "0.1.0"
 dependencies = [
  "env_logger",
- "libm",
  "log",
  "macroquad",
  "rand",
