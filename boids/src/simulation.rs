@@ -1,10 +1,12 @@
+//! The [`Simulation`] type that owns the boids and the boundary.
+
 use crate::boid::Boid;
 use crate::boundary::*;
 use crate::config::parameters::Parameters;
 use crate::debug_tools::warning_handler::WarningHandler;
 
 //external crates
-use log::{info, warn};
+use log::warn;
 use macroquad::prelude::*;
 use macroquad::ui::*;
 use rayon::prelude::*;
@@ -15,6 +17,12 @@ use spart::octree::Octree;
 const SPAWN_RANGE_FACTOR: f32 = 0.333; //relative to boundary_size
 const BOID_COLOR: Color = RED;
 
+/// Owns all boids, the boundary and the simulation parameters.
+///
+/// The type is generic over the boundary, so
+/// [`BCube`](crate::boundary::cube::BCube) and
+/// [`WrappingCube`](crate::boundary::wrapping::WrappingCube) can be used
+/// without changing the simulation.
 pub struct Simulation<'a, B: Boundary + Sync> {
     boundary: B,
     boundary_size: f32,
@@ -29,6 +37,11 @@ pub struct Simulation<'a, B: Boundary + Sync> {
 }
 
 impl<'a, B: Boundary + Sync> Simulation<'a, B> {
+    /// Creates a new simulation and spawns the first boids.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the octree for the boundary cannot be created.
     pub fn new(boundary: B, parameter: Parameters, warn_handler: &'a WarningHandler) -> Self {
         let boundary_size = boundary.get_size();
         let octree = Octree::new(&boundary.spart_cube(), 3).unwrap();
@@ -52,10 +65,12 @@ impl<'a, B: Boundary + Sync> Simulation<'a, B> {
         sim
     }
 
+    /// Returns the range in which new boids are spawned.
     fn spawn_range(&self) -> f32 {
         self.boundary_size * SPAWN_RANGE_FACTOR
     }
-    /// random 3D point
+
+    /// Returns a random 3D point inside the given range.
     fn random_position(range: f32) -> Vec3 {
         vec3(
             real_rand::random_range(-range..range),
@@ -64,7 +79,10 @@ impl<'a, B: Boundary + Sync> Simulation<'a, B> {
         )
     }
 
-    /// random 3D point with space between boids
+    /// Returns a random position with enough space to the other boids.
+    ///
+    /// The method tries up to 100 positions. If no free position is found,
+    /// it uses the best candidate and logs a warning.
     fn random_spaced_position(&self, min_dist: f32) -> Vec3 {
         const MAX_SPAWN_TRIES: u16 = 100;
         let min_sq = min_dist * min_dist;
@@ -93,6 +111,7 @@ impl<'a, B: Boundary + Sync> Simulation<'a, B> {
         best
     }
 
+    /// Returns a random starting velocity for a new boid.
     fn random_start_velocity(&self) -> Vec3 {
         let max_diversion = 0.25;
         let deviation = max_diversion * self.parameter.max_velocity;
@@ -104,6 +123,7 @@ impl<'a, B: Boundary + Sync> Simulation<'a, B> {
             )
     }
 
+    /// Creates one new boid and adds it to the simulation.
     fn spawn_boid(&mut self) {
         let starting_pos = self.random_spaced_position(self.parameter.sep_radius * 1.3);
 
@@ -119,6 +139,8 @@ impl<'a, B: Boundary + Sync> Simulation<'a, B> {
         ))
     }
 
+    /// Adds or removes boids until the count matches
+    /// [`Parameters::boid_count`].
     pub fn sync_boid_count(&mut self) {
         let target = self.parameter.boid_count.round() as usize;
 
@@ -130,6 +152,13 @@ impl<'a, B: Boundary + Sync> Simulation<'a, B> {
         }
     }
 
+    /// Rebuilds the octree from the current boid positions.
+    ///
+    /// The octree is used to find nearby boids quickly.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the octree for the boundary cannot be created.
     pub fn rebuild_tree(&mut self) {
         self.octree = Octree::new(&self.boundary.spart_cube(), 3).unwrap();
         for b in &self.boids {
@@ -142,10 +171,15 @@ impl<'a, B: Boundary + Sync> Simulation<'a, B> {
         }
     }
 
+    /// Updates the boundary after the size was changed.
     fn rebuild_boundary(&mut self) {
         self.boundary.change_size(self.boundary_size);
     }
 
+    /// Advances the simulation by one step.
+    ///
+    /// The method rebuilds the octree, finds the neighbours of every boid and
+    /// updates all boids in parallel.
     pub fn step(&mut self) {
         self.rebuild_tree();
         let old_boids = self.boids.clone();
@@ -174,6 +208,7 @@ impl<'a, B: Boundary + Sync> Simulation<'a, B> {
         });
     }
 
+    /// Draws the boundary and all boids.
     pub fn draw_all(&self) {
         self.boundary.draw();
 
@@ -182,6 +217,9 @@ impl<'a, B: Boundary + Sync> Simulation<'a, B> {
         })
     }
 
+    /// Updates the 3D camera from mouse input.
+    ///
+    /// Hold the left mouse button and move the mouse to rotate the camera.
     pub fn update_camera(&mut self) {
         let camera_target = vec3(0.0, 0.0, 0.0);
         let cam_sensitivity: f32 = 0.5;
@@ -208,8 +246,13 @@ impl<'a, B: Boundary + Sync> Simulation<'a, B> {
         set_camera(&camera);
     }
 
+    /// Draws the parameter window and applies the changed values.
+    ///
+    /// The window shows sliders for the boid count, the weights, the view
+    /// radius, the view angle, the maximum velocity, the maximum force and the
+    /// mass. The boundary sliders are only shown when the boundary uses a
+    /// force and a safe margin.
     pub fn draw_ui(&mut self) {
-        //Settings ui to change parameters while the simulation is running
         widgets::Window::new(hash!("overlay"), vec2(0.0, 0.0), vec2(260.0, 250.0))
             .label("Parameters")
             .movable(false)
