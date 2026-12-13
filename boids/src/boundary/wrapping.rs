@@ -1,15 +1,28 @@
+//! A cube boundary that moves boids to the opposite side.
+
 use super::{Boundary, BoundaryAction, BoundaryContext};
 use macroquad::prelude::*;
 use spart::geometry::Cube;
 
-#[derive(Clone)]
+/// A cube boundary that wraps boids to the other side.
+///
+/// When a boid leaves the cube on one side, it appears on the opposite side.
 pub struct WrappingCube {
     origin: Vec3,
     size: f32,
 }
 
-//designed to releport BOIDS to the other end of the Cube, when outside
 impl WrappingCube {
+    /// Creates a cube with the given corner `origin` and side length `size`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use boids::boundary::wrapping::WrappingCube;
+    /// use macroquad::prelude::vec3;
+    ///
+    /// let _boundary = WrappingCube::new(vec3(-50.0, -50.0, -50.0), 100.0);
+    /// ```
     pub fn new(origin: Vec3, size: f32) -> Self {
         WrappingCube { origin, size }
     }
@@ -31,7 +44,9 @@ impl Boundary for WrappingCube {
         true
     }
 
-    /// return the new position of the boid on the other side of the cube, to be applied with [WrappingCube::wrap].
+    /// Returns the new position on the opposite side of the cube.
+    ///
+    /// The new position is returned as [`BoundaryAction::Wrap`].
     fn evaluate(&self, ctx: BoundaryContext) -> BoundaryAction {
         //change position to other side of cube, guaranteeing BOIDs stay inside it
         let mut pos = ctx.position.to_array();

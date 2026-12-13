@@ -1,22 +1,38 @@
+//! A cube boundary that pushes boids away from the walls.
+
 use super::{Boundary, BoundaryAction, BoundaryContext};
 use macroquad::prelude::*;
 use spart::geometry::Cube;
 
-/// Simple Cube with no "hard" boundary. uses [Cube] for [spart::octree::Octree] calculations.
-#[derive(Clone)]
+/// A cube boundary with a soft wall.
+///
+/// When a boid comes closer than `safe_margin` to a wall, the boundary
+/// returns a steering force away from that wall.
 pub struct BCube {
     origin: Vec3,
     size: f32,
 }
 
 impl BCube {
+    /// Creates a cube with the given corner `origin` and side length `size`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use boids::boundary::cube::BCube;
+    /// use macroquad::prelude::vec3;
+    ///
+    /// let _boundary = BCube::new(vec3(-50.0, -50.0, -50.0), 100.0);
+    /// ```
     pub fn new(origin: Vec3, size: f32) -> Self {
         BCube { origin, size }
     }
 }
 
 impl Boundary for BCube {
-    /// calculates the distance to the nearest wall of the cube and returns a steering force away from it, if the boid is in the safe margin. If not, returns a zero vector.
+    /// Returns a steering force away from the nearest wall.
+    ///
+    /// If the boid is not inside the safe margin, the force is zero.
     fn evaluate(&self, ctx: BoundaryContext) -> BoundaryAction {
         let boid_pos = ctx.position.to_array();
         let origin_pos = self.origin.to_array();
