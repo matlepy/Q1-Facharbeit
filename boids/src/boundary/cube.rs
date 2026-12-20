@@ -48,9 +48,7 @@ impl Boundary for BCube {
 
             if dist < ctx.safe_margin {
                 active = true;
-                //scales with distance to wall, not just on/off on margin edge
-                let t = 1. - (dist / ctx.safe_margin).clamp(0.0, 1.0);
-                desired[i] = sign * t * ctx.max_velocity;
+                desired[i] = 1.0 / dist * sign;
             }
         }
 
@@ -58,7 +56,7 @@ impl Boundary for BCube {
             return BoundaryAction::Steering(vec3(0., 0., 0.));
         }
 
-        BoundaryAction::Steering((desired - ctx.velocity).clamp_length_max(ctx.max_force))
+        BoundaryAction::Steering(desired)
     }
 
     fn is_inside(&self, position: Vec3) -> bool {

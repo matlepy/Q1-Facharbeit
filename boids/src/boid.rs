@@ -4,8 +4,8 @@
 //! next velocity from cohesion, alignment and separation.
 
 use crate::boundary::*;
-use crate::config::parameters::Parameters;
-use crate::debug_tools::warning_handler::WarningHandler;
+use crate::parameters::Parameters;
+use crate::warning_handler::WarningHandler;
 
 use macroquad::prelude::*;
 
@@ -119,7 +119,7 @@ impl<'a> Boid<'a> {
     ///
     /// The boid moves towards the center of all boids in view. The result is
     /// scaled by `max_velocity`.
-    fn desired_cohesion(&self, boids: &Vec<&Boid>) -> Vec3 {
+    fn center_of(&self, boids: &Vec<&Boid>) -> Vec3 {
         //calculating center of all boids
         let mut count = 0;
         let mut sum = vec3(0.0, 0.0, 0.0);
@@ -133,14 +133,14 @@ impl<'a> Boid<'a> {
             return vec3(0., 0., 0.);
         }
         let center = sum / (count as f32);
-        
-        (center - self.position).normalize_or_zero() * self.parameter.max_velocity
+
+        center
     }
     /// Calculates the desired velocity for alignment.
     ///
     /// The boid moves in the average direction of all boids in view. The
     /// result is scaled by `max_velocity`.
-    fn desired_alignment(&self, boids: &Vec<&Boid>) -> Vec3 {
+    fn avg_velocity(&self, boids: &Vec<&Boid>) -> Vec3 {
         //calculating average normalized direction of every boid
         let mut count = 0;
         let mut sum: Vec3 = vec3(0.0, 0.0, 0.0);
@@ -154,14 +154,14 @@ impl<'a> Boid<'a> {
             return vec3(0., 0., 0.);
         }
         let avg_velocity = sum / (count as f32);
-        
-        avg_velocity.normalize_or_zero() * self.parameter.max_velocity
+
+        avg_velocity
     }
     /// Calculates the desired velocity for separation.
     ///
     /// The boid moves away from boids inside `sep_radius`. The result is
     /// scaled by `max_velocity`.
-    fn desired_separation(&self, boids: &Vec<&Boid>) -> Vec3 {
+    fn avg_separation(&self, boids: &Vec<&Boid>) -> Vec3 {
         //calculating the avg of vectors pointiung away from other boids scaling with distance
         let mut count = 0;
         let mut sum: Vec3 = vec3(0.0, 0.0, 0.0);
@@ -170,19 +170,20 @@ impl<'a> Boid<'a> {
             if b.id != self.id
                 // && self.in_view(b) If used, the boid can not prevent collisions from behind.
                 && (self.position.distance_squared(b.position) < (self.parameter.sep_radius).powi(2))
-            
             {
                 let diff = self.position - b.position;
                 let distance = self.position.distance(b.position);
                 let distance = distance.max(1e-3);
-                sum += diff.normalize_or_zero() / distance.powi(2); // Force scales with distance: small distance -> large force, big distance -> almost no force.
+                sum += diff / distance.powi(2); // Force scales with distance: small distance -> large force, big distance -> almost no force.
                 count += 1;
             }
         }
         if count == 0 {
             return vec3(0., 0., 0.);
         }
-        (sum / (count as f32)).normalize_or_zero() * self.parameter.max_velocity
+        let avg_avoidance = sum / count as f32;
+        
+        avg_avoidance
     }
 
     /// Calculates the next velocity of the boid.
@@ -191,10 +192,10 @@ impl<'a> Boid<'a> {
     /// force with their weights. If the boundary returns
     /// [`BoundaryAction::Wrap`], the position is updated and no boundary force
     /// is added.
-     fn next_velocity<B: Boundary>(&mut self, boids: Vec<&Boid>, boundary: &B) -> Vec3 {
+    fn next_velocity<B: Boundary>(&mut self, boids: Vec<&Boid>, boundary: &B) -> Vec3 {
         //handle BoundaryAction depending on Boundary chosen
         let boundary_action = boundary.evaluate(self.get_boundary_context());
-        let f_boundary = match boundary_action {
+        let desired_boundary = match boundary_action {
             BoundaryAction::Steering(steer) => steer,
             BoundaryAction::Wrap(new_pos) => {
                 self.position = new_pos;
@@ -202,27 +203,52 @@ impl<'a> Boid<'a> {
             }
         };
 
-        //calculate all values and convert them to restricted force
-        let cohesion = self.desired_cohesion(&boids);
-        let alignment = self.desired_alignment(&boids);
-        let separation = self.desired_separation(&boids);
+        let f_comb: Vec3; //can never be read without value due to set compile errors in main.rs
+        #[cfg(feature = "direction-based")]
+        {
+            let cohesion = (self.center_of(&boids) - self.position).normalize_or_zero()
+                * self.parameter.max_velocity;
+            let alignment =
+                self.avg_velocity(&boids).normalize_or_zero() * self.parameter.max_velocity;
+            let separation =
+                self.avg_separation(&boids).normalize_or_zero() * self.parameter.max_velocity;
 
-        let f_cohesion = self.steering_force(cohesion);
-        let f_alignment = self.steering_force(alignment);
-        let f_separation = self.steering_force(separation);
+            let f_cohesion = self.steering_force(cohesion);
+            let f_alignment = self.steering_force(alignment);
+            let f_separation = self.steering_force(separation);
+            let f_boundary = self.steering_force(desired_boundary);
 
-        //combine all forces
-        let f_comb = (self.parameter.cohesion_weight * f_cohesion)
-            + (self.parameter.alignment_weight * f_alignment)
-            + (self.parameter.separation_weight * f_separation)
-            + (self.parameter.boundary_weight * f_boundary);
+            //combine all forces
+            let f_comb = (self.parameter.cohesion_weight * f_cohesion)
+                + (self.parameter.alignment_weight * f_alignment)
+                + (self.parameter.separation_weight * f_separation)
+                + (self.parameter.boundary_weight * f_boundary);
 
-        let f_comb = f_comb.clamp_length_max(self.parameter.max_force);
+            let f_comb = f_comb.clamp_length_max(self.parameter.max_force);
+        }
+        #[cfg(feature = "vector-based")]
+        {
+            let cohesion = (self.center_of(&boids) - self.position)
+                .clamp_length_max(self.parameter.max_velocity);
+            let alignment = self
+                .avg_velocity(&boids)
+                .clamp_length_max(self.parameter.max_velocity);
+            let separation = self
+                .avg_separation(&boids)
+                .clamp_length_max(self.parameter.max_velocity);
+            let v_comb: Vec3 = (cohesion * self.parameter.cohesion_weight
+                + alignment * self.parameter.alignment_weight
+                + separation * self.parameter.separation_weight
+                + desired_boundary.clamp_length_max(self.parameter.max_velocity)
+                    * self.parameter.boundary_weight)
+                .clamp_length_max(self.parameter.max_velocity);
+            f_comb = self.steering_force(v_comb);
+        }
 
         //calculate and apply acceleration
-        let acceleration = f_comb / self.parameter.mass;
+        let acceleration: Vec3 = f_comb / self.parameter.mass;
 
-        let v_new = self.current_velocity + acceleration * self.parameter.time_step;
+        let v_new: Vec3 = self.current_velocity + acceleration * self.parameter.time_step;
 
         v_new.clamp_length_max(self.parameter.max_velocity)
     }

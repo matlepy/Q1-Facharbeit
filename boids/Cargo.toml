@@ -12,4 +12,7 @@ rayon = "*"
 spart = "0.6.2"
 
 [features]
+default = ["vector-based"]
 jitter = []
+direction-based = []
+vector-based = []

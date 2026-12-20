@@ -2,8 +2,8 @@
 
 use crate::boid::Boid;
 use crate::boundary::*;
-use crate::config::parameters::Parameters;
-use crate::debug_tools::warning_handler::WarningHandler;
+use crate::parameters::Parameters;
+use crate::warning_handler::WarningHandler;
 
 //external crates
 use log::warn;

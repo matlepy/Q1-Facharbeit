@@ -56,7 +56,7 @@ impl Default for Parameters {
             safe_margin: 12.0,
             time_step: get_frame_time(),
             view_radius: 70.0,
-            sep_radius: 6.0,
+            sep_radius: 12.0,
             view_angle: std::f32::consts::PI * 0.43,
             max_velocity: 22.0,
             max_force: 55.0,

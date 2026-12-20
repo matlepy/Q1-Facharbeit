@@ -22,7 +22,7 @@ pub enum BoundaryAction {
 
 /// The data a boundary needs to check one boid.
 ///
-/// The struct is filled by [`crate::boid::Boid::calc_next_velocity`] and
+/// The struct is filled by [`crate::boid::Boid::next_velocity`] and
 /// passed to [`Boundary::evaluate`].
 pub struct BoundaryContext {
     /// Current position of the boid.

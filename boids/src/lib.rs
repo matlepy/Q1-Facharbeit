@@ -12,9 +12,9 @@
 //!
 //! - [`boid`]: the [`Boid`](crate::boid::Boid) type and its steering rules.
 //! - [`boundary`]: the [`Boundary`](crate::boundary::Boundary) trait and two cube boundaries.
-//! - [`config`]: the [`Parameters`](crate::config::parameters::Parameters) for the simulation.
+//! - [`config`]: the [`Parameters`](crate::parameters::Parameters) for the simulation.
 //! - [`simulation`]: the [`Simulation`](crate::simulation::Simulation).
-//! - [`debug_tools`]: the [`WarningHandler`](crate::debug_tools::warning_handler::WarningHandler).
+//! - [`warning_handler`]: the [`WarningHandler`](crate::warning_handler::WarningHandler).
 //!
 //! # Example
 //!
@@ -39,6 +39,6 @@
 
 pub mod boid;
 pub mod boundary;
-pub mod config;
-pub mod debug_tools;
+pub mod parameters;
 pub mod simulation;
+pub mod warning_handler;
