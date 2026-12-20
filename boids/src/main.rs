@@ -6,12 +6,6 @@ use boids::warning_handler::WarningHandler;
 
 use macroquad::prelude::*;
 
-#[cfg(all(feature = "direction-based", feature = "vector-based"))]
-compile_error!("Features 'direction-based' and 'vector-based' are not compatible. Choose one!");
-
-#[cfg(not(any(feature = "direction-based", feature = "vector-based")))]
-compile_error!("There needs to be one Feature of 'direction-based' or 'vector-based' active!");
-
 #[macroquad::main("3D Boids")]
 async fn main() {
     //used for warnings and info regarding boundaries -> WarningHandler

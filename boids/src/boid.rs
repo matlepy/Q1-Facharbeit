@@ -27,7 +27,11 @@ pub struct Boid<'a> {
     /// Handler for boundary warnings. Used for debug output.
     handler: &'a WarningHandler,
 }
+#[cfg(all(feature = "direction-based", feature = "vector-based"))]
+compile_error!("Features 'direction-based' and 'vector-based' are not compatible. Choose one!");
 
+#[cfg(not(any(feature = "direction-based", feature = "vector-based")))]
+compile_error!("There needs to be one Feature of 'direction-based' or 'vector-based' active!");
 impl<'a> Boid<'a> {
     /// Creates a new boid.
     ///
@@ -182,7 +186,7 @@ impl<'a> Boid<'a> {
             return vec3(0., 0., 0.);
         }
         let avg_avoidance = sum / count as f32;
-        
+
         avg_avoidance
     }
 
@@ -203,7 +207,7 @@ impl<'a> Boid<'a> {
             }
         };
 
-        let f_comb: Vec3; //can never be read without value due to set compile errors in main.rs
+        let mut f_comb: Vec3 = vec3(0., 0., 0.); //can never be read without value due to set compile errors in main.rs
         #[cfg(feature = "direction-based")]
         {
             let cohesion = (self.center_of(&boids) - self.position).normalize_or_zero()
@@ -219,23 +223,26 @@ impl<'a> Boid<'a> {
             let f_boundary = self.steering_force(desired_boundary);
 
             //combine all forces
-            let f_comb = (self.parameter.cohesion_weight * f_cohesion)
+            f_comb = (self.parameter.cohesion_weight * f_cohesion)
                 + (self.parameter.alignment_weight * f_alignment)
                 + (self.parameter.separation_weight * f_separation)
                 + (self.parameter.boundary_weight * f_boundary);
 
-            let f_comb = f_comb.clamp_length_max(self.parameter.max_force);
+            f_comb = f_comb.clamp_length_max(self.parameter.max_force);
         }
         #[cfg(feature = "vector-based")]
         {
             let cohesion = (self.center_of(&boids) - self.position)
                 .clamp_length_max(self.parameter.max_velocity);
+
             let alignment = self
                 .avg_velocity(&boids)
                 .clamp_length_max(self.parameter.max_velocity);
+
             let separation = self
                 .avg_separation(&boids)
                 .clamp_length_max(self.parameter.max_velocity);
+
             let v_comb: Vec3 = (cohesion * self.parameter.cohesion_weight
                 + alignment * self.parameter.alignment_weight
                 + separation * self.parameter.separation_weight
